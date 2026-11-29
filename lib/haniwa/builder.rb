@@ -35,8 +35,16 @@ module Haniwa
       # 筋の間隔が 1mm を下回らない本数にする
       hake_n = TWO_PI * pf.r / 64.0 >= 1.0 ? 64 : 32
       bank = params["bank"] == 1 ? Bank::Plan.new(pf) : nil
-      Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n, bank)
-      Arms.build(mesh, pf, params["arms"], q[2], !bank.nil?)
+      if bank
+        # 腕を先に作り、その根元を受ける肉盛りを本体の内側に付けてから、腕を後ろに足す
+        arms = Mesh.new
+        Arms.build(arms, pf, params["arms"], q[2], true, bank.z_t + Bank::ARM_FLOOR)
+        Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n, bank, Bank::Pads.new(arms, pf, bank))
+        mesh.append(arms)
+      else
+        Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n)
+        Arms.build(mesh, pf, params["arms"], q[2])
+      end
       Bank.add_lid(mesh, bank, q[0], pf.h / q[1]) if bank && part == "all"
       mesh
     end

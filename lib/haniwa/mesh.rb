@@ -88,6 +88,33 @@ module Haniwa
       @tri_chunks[q][(t - q * CHUNK) * 3, 3]
     end
 
+    # 別のメッシュのシェルを、そのまま後ろに足す
+    def append(other)
+      other.shells.each do |sh|
+        begin_shell(sh[0])
+        map = {}
+        t = sh[1]
+        last = sh[1] + sh[2]
+        while t < last
+          tri = other.triangle(t)
+          ids = []
+          tri.each do |v|
+            id = map[v]
+            if id.nil?
+              p = other.vertex(v)
+              id = add_vertex(p[0], p[1], p[2])
+              map[v] = id
+            end
+            ids << id
+          end
+          add_tri(ids[0], ids[1], ids[2])
+          t += 1
+        end
+      end
+      finish_shell
+      self
+    end
+    
     # 新しいシェルを始める。以降に足した三角形はこのシェルに入る
     def begin_shell(name)
       finish_shell

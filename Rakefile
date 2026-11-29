@@ -51,6 +51,17 @@ end
 
 task default: :test
 
+desc "貯金箱の試し印刷用の筒 (投入口・ねじ・ふた) を tmp/stl/bank-test.stl に書き出す"
+task "stl:bank_test" do
+  require_relative "lib/haniwa"
+  dir = File.join(ROOT, "tmp", "stl")
+  mkdir_p dir
+  mesh = Haniwa::Bank.test_mesh
+  path = File.join(dir, "bank-test.stl")
+  File.binwrite(path, Haniwa::STL.chunks(mesh, "HaniwaGen bank test").join)
+  puts "#{path}: #{mesh.triangle_count} triangles, #{mesh.shells.size} shells"
+end
+
 desc "書き出した STL を trimesh で検査する (PYTHON で python を指定できる)"
 task "stl:check" => :stl do
   sh ENV.fetch("PYTHON", "python3"), "script/check_stl.py", *Dir[File.join("tmp", "stl", "*.stl")].sort

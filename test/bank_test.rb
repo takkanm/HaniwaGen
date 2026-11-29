@@ -37,16 +37,16 @@ class BankTest < Minitest::Test
     end
   end
 
-def test_body_is_hollow
-  params = Haniwa::Params.normalize("bank" => 1)
-  pf = Haniwa::Builder.profile(params)
-  mesh = Haniwa.build(params, "draft")
-  _n, start, count = mesh.shells[0]
-  # 外形の体積の半分より小さい (中実なら外形とほぼ同じになる)
-  assert_operator mesh.signed_volume(start, count), :<, 0.5 * Haniwa::PI * pf.r**2 * pf.h
-  lay = mesh.layout
-  assert_operator lay["inner_rings"], :>, lay["rings"] / 2
-end
+  def test_body_is_hollow
+    params = Haniwa::Params.normalize("bank" => 1)
+    pf = Haniwa::Builder.profile(params)
+    mesh = Haniwa.build(params, "draft")
+    _n, start, count = mesh.shells[0]
+    # 外形の体積の半分より小さい (中実なら外形とほぼ同じになる)
+    assert_operator mesh.signed_volume(start, count), :<, 0.5 * Haniwa::PI * pf.r**2 * pf.h
+    lay = mesh.layout
+    assert_operator lay["inner_rings"], :>, lay["rings"] / 2
+  end
 
   def test_height_and_bed
     meshes.each do |params, mesh|
@@ -71,24 +71,59 @@ end
     meshes.each do |params, mesh|
       pl = plan(params)
       pf = Haniwa::Builder.profile(params)
-      assert_operator pl.z_s0, :>=, pf.z_nk, params.to_s
-      assert_operator pl.z_s1, :>=, (pf.z_nk + pf.z_hd) / 2.0 - 1.0e-6, "外側の口は頭の後ろ: #{params}"
+      # 縦のスリット: 上端は頭の後ろ、下端はめねじより上
+      assert_operator pl.z_s1, :>=, [pf.z_hd, pf.face_hi - 1.0].min - 0.1 - 1.0e-6, "上端は頭の後ろ: #{params}"
+      assert_operator pl.z_s1, :<=, pf.face_hi - 1.0 + 1.0e-6, "上端は頭の飾りのふちより下: #{params}"
+      assert_operator pl.z_s0, :>, pl.z_t, params.to_s
+      assert_in_delta B::SLOT_LENGTH, pl.z_s1 - pl.z_s0, 1.0e-6
+      assert_operator B::SLOT_LENGTH, :>=, B::COIN_DIAMETER + 3.0
+      # 差し込んだ硬貨が空洞に収まる (立てた硬貨が背中側から奥へ入る)
       assert_operator pl.window_min(pl.z_s0, pl.z_s1), :>=, B::R_SLOT, params.to_s
-      assert_operator pl.z_s2, :<, pl.z_apex - B::SLOT_HEIGHT + 1.0e-6, params.to_s
+      assert_operator 2.0 * B::R_SLOT, :>=, B::COIN_DIAMETER + 2.0
+      # 投入口から底まで、硬貨が縁から落ちていける
       z = pl.z_t
-      while z < pl.z_s0
+      while z < pl.z_s1
         assert_operator pl.cavity(z), :>=, B::R_PASS, "z=#{z.round(1)}: #{params}"
         z += 0.5
       end
       assert_operator 2.0 * pl.r_crest, :>=, B::COIN_DIAMETER + 1.0, params.to_s
 
-      # 投入口の幅 (空洞側の弦の長さ)
+      # スリットの幅 (空洞側でいちばん狭い所) と長さ、向き
       lay = mesh.layout
-      i0, i1, j0, _j1, _j2 = lay["slot"]
-      a = mesh.vertex(lay["inner"] + j0 * lay["nt"] + i0)
-      b = mesh.vertex(lay["inner"] + j0 * lay["nt"] + i1)
-      assert_operator Math.hypot(a[0] - b[0], a[1] - b[1]), :>=, B::SLOT_WIDTH - 0.05, params.to_s
-      assert_operator (a[1] + b[1]) / 2.0, :>, 0.0, "投入口は背中側: #{params}"
+      nt = lay["nt"]
+      i0, i1, j0, j1 = lay["slot"]
+      narrowest = 1.0e9
+      (j0..j1).each do |j|
+        a = mesh.vertex(lay["inner"] + j * nt + i0)
+        b = mesh.vertex(lay["inner"] + j * nt + i1)
+        w = Math.hypot(a[0] - b[0], a[1] - b[1])
+        narrowest = w if w < narrowest
+        assert_operator (a[1] + b[1]) / 2.0, :>, 0.0, "投入口は背中側: #{params}"
+      end
+      assert_operator narrowest, :>=, B::SLOT_GAP - 0.05, params.to_s
+      # 角度の刻みに合わせて広がるぶん (両側に 1 目盛りずつ) までは許す
+      assert_operator narrowest, :<, B::SLOT_GAP + 2.0 * pl.window_min(pl.z_s0, pl.z_s1) * Haniwa::TWO_PI / nt, "細いスリットのまま: #{params}"
+      assert_in_delta pl.z_s0, lay["zs"][j0], 1.0e-9
+      assert_in_delta pl.z_s1, lay["zs"][j1], 1.0e-9
+    end
+  end
+
+  # 投入口の上端は山形で、水平な天井がない (自動サポートが付かない)
+  def test_slot_top_has_no_flat_ceiling
+    meshes.each do |params, mesh|
+      pl = plan(params)
+      _n, start, count = mesh.shells[0]
+      worst = 0.0
+      MeshCheck.each_triangle(mesh, start, count) do |a, b, c, nrm|
+        cx = (a[0] + b[0] + c[0]) / 3.0
+        cy = (a[1] + b[1] + c[1]) / 3.0
+        cz = (a[2] + b[2] + c[2]) / 3.0
+        next unless cy > 0.0 && cx.abs < 4.0 && cz > pl.z_s1 - 1.0 && cz < pl.z_s1 + 6.0
+        len = Math.sqrt(nrm[0]**2 + nrm[1]**2 + nrm[2]**2)
+        next if len < 1.0e-12
+        worst = nrm[2] / len if nrm[2] / len < worst
+      end
+      assert_operator worst, :>, -Math.sin(46.0 * Math::PI / 180.0), params.to_s
     end
   end
 
@@ -138,24 +173,60 @@ end
     assert_operator max_lid, :>, pl.r_crest + 0.5
   end
 
-  # 腕の根元が空洞に 1mm より深く突き出さない (硬貨が引っかからない)
+  # 空洞側の面の、角度 phi・高さ z での半径 (まわりの 4 つの頂点から補間)
+  def inner_radius_at(mesh, phi, z)
+    lay = mesh.layout
+    zs = lay["zs"]
+    nt = lay["nt"]
+    j = 0
+    j += 1 while j < lay["inner_rings"] - 2 && zs[j + 1] <= z
+    tz = ((z - zs[j]) / (zs[j + 1] - zs[j])).clamp(0.0, 1.0)
+    u = (phi % Haniwa::TWO_PI) / (Haniwa::TWO_PI / nt)
+    i = u.floor % nt
+    tu = u - u.floor
+    rad = lambda do |jj, ii|
+      x, y, = mesh.vertex(lay["inner"] + jj * nt + ii % nt)
+      Math.hypot(x, y)
+    end
+    low = rad.call(j, i) * (1 - tu) + rad.call(j, i + 1) * tu
+    high = rad.call(j + 1, i) * (1 - tu) + rad.call(j + 1, i + 1) * tu
+    low * (1 - tz) + high * tz
+  end
+
+  # 腕の根元は本体の壁の中に収まり、空洞に出ない (内側の肉盛りで受ける)
   def test_arm_roots_stay_in_wall
     meshes.each do |params, mesh|
       next if params["arms"] == "none"
-      pl = plan(params)
-      worst = 0.0
+      lay = mesh.layout
+      z_top = lay["zs"][lay["inner_rings"] - 1]
+      worst = 1.0e9
       mesh.shells.each do |name, start, count|
         next unless name.start_with?("arm")
         (start...(start + count)).each do |t|
           mesh.triangle(t).each do |v|
             x, y, z = mesh.vertex(v)
-            c = pl.cavity(z)
-            depth = c - Math.hypot(x, y)
-            worst = depth if depth > worst
+            next if z > z_top
+            gap = Math.hypot(x, y) - inner_radius_at(mesh, Math.atan2(x, -y), z)
+            worst = gap if gap < worst
           end
         end
       end
-      assert_operator worst, :<=, 1.0, params.to_s
+      assert_operator worst, :>=, 0.0, params.to_s
+    end
+  end
+
+  # 肉盛りがあっても、投入口の下から底まで 500 円玉が通る
+  def test_coin_passes_pads
+    meshes.each do |params, mesh|
+      pl = plan(params)
+      lay = mesh.layout
+      nt = lay["nt"]
+      lay["inner_rings"].times do |j|
+        z = lay["zs"][j]
+        next if z <= pl.z_t || z >= pl.z_s0
+        narrowest = (0...nt).map { |i| x, y, = mesh.vertex(lay["inner"] + j * nt + i); Math.hypot(x, y) }.min
+        assert_operator narrowest, :>=, B::R_PASS - 0.5, "z=#{z.round(1)}: #{params}"
+      end
     end
   end
 
@@ -177,42 +248,56 @@ end
           params = Haniwa::Params.normalize("head" => head, "body" => body, "g" => g, "bank" => 1, "h" => 50)
           assert_equal B::MIN_HEIGHT, params["h"]
           pl = plan(params)
-          assert_operator pl.z_s2, :>, pl.z_s1, params.to_s
+          pf = Haniwa::Builder.profile(params)
+          assert_operator pl.z_s1, :>=, [pf.z_hd, pf.face_hi - 1.0].min - 0.1 - 1.0e-6, params.to_s
         end
       end
     end
   end
 
-# 本体だけ・ふただけの STL は、並べた STL のそれぞれのシェルと同じ形
-def test_body_and_lid_can_be_built_separately
-  params = Haniwa::Params.normalize(Haniwa::Params.preset("dancer").merge("bank" => 1))
-  all = Haniwa.build(params, "draft")
-  body = Haniwa.build(params, "draft", "body")
-  lid = Haniwa.build(params, "draft", "lid")
-  assert_equal all.shells.map(&:first) - ["lid"], body.shells.map(&:first)
-  assert_equal ["lid"], lid.shells.map(&:first)
-  assert_equal all.triangle_count, body.triangle_count + lid.triangle_count
-  [body, lid].each do |mesh|
-    assert_equal 0, MeshCheck.edge_problems(mesh)
-    assert_operator mesh.signed_volume, :>, 0.0
+  # 本体だけ・ふただけの STL は、並べた STL のそれぞれのシェルと同じ形
+  def test_body_and_lid_can_be_built_separately
+    params = Haniwa::Params.normalize(Haniwa::Params.preset("dancer").merge("bank" => 1))
+    all = Haniwa.build(params, "draft")
+    body = Haniwa.build(params, "draft", "body")
+    lid = Haniwa.build(params, "draft", "lid")
+    assert_equal all.shells.map(&:first) - ["lid"], body.shells.map(&:first)
+    assert_equal ["lid"], lid.shells.map(&:first)
+    assert_equal all.triangle_count, body.triangle_count + lid.triangle_count
+    [body, lid].each do |mesh|
+      assert_equal 0, MeshCheck.edge_problems(mesh)
+      assert_operator mesh.signed_volume, :>, 0.0
+    end
+    # ふたは原点を中心に、底を z = 0 に置く
+    box = lid.bbox
+    assert_in_delta 0.0, (box[0] + box[3]) / 2.0, 1.0e-6
+    assert_in_delta 0.0, (box[1] + box[4]) / 2.0, 1.0e-6
+    assert_in_delta 0.0, box[2], 1.0e-9
+    assert_in_delta params["h"], body.bbox[5], 1.0e-6
+    _n, start, count = all.shells.last
+    assert_in_delta all.signed_volume(start, count), lid.signed_volume, 1.0e-3
+    assert_raises(ArgumentError) { Haniwa.build(params.merge("bank" => 0), "draft", "lid") }
   end
-  # ふたは原点を中心に、底を z = 0 に置く
-  box = lid.bbox
-  assert_in_delta 0.0, (box[0] + box[3]) / 2.0, 1.0e-6
-  assert_in_delta 0.0, (box[1] + box[4]) / 2.0, 1.0e-6
-  assert_in_delta 0.0, box[2], 1.0e-9
-  assert_in_delta params["h"], body.bbox[5], 1.0e-6
-  _n, start, count = all.shells.last
-  assert_in_delta all.signed_volume(start, count), lid.signed_volume, 1.0e-3
-  assert_raises(ArgumentError) { Haniwa.build(params.merge("bank" => 0), "draft", "lid") }
-end
 
-def test_part_filenames
-  params = Haniwa::Params.normalize("bank" => 1)
-  assert_match(/-bank-body\.stl\z/, Haniwa::Params.filename(params, "body"))
-  assert_match(/-bank-lid\.stl\z/, Haniwa::Params.filename(params, "lid"))
-  assert_equal Haniwa::Params.filename(params), Haniwa::Params.filename(params, "all")
-end
+  def test_part_filenames
+    params = Haniwa::Params.normalize("bank" => 1)
+    assert_match(/-bank-body\.stl\z/, Haniwa::Params.filename(params, "body"))
+    assert_match(/-bank-lid\.stl\z/, Haniwa::Params.filename(params, "lid"))
+    assert_equal Haniwa::Params.filename(params), Haniwa::Params.filename(params, "all")
+  end
+
+  # 試し印刷用の筒も、本物と同じ条件を満たす
+  def test_print_test_piece
+    mesh = B.test_mesh("draft")
+    assert_equal %w[body lid], mesh.shells.map(&:first)
+    assert_equal 0, MeshCheck.edge_problems(mesh)
+    mesh.shells.each { |_n, st, c| assert_operator mesh.signed_volume(st, c), :>, 0.0 }
+    pl = B::Plan.new(B::TestProfile.new)
+    assert_operator pl.window_min(pl.z_s0, pl.z_s1), :>=, B::R_SLOT
+    assert_in_delta B::TestProfile::RADIUS, B.min_radius(0), 1.0e-9
+    body = mesh.shells[0]
+    assert_operator MeshCheck.overhang_ratio(mesh, 46.0, body[1], body[2]), :<, 0.02
+  end
 
   def test_filename_marks_bank
     assert_match(/-bank\.stl\z/, Haniwa::Params.filename(Haniwa::Params.normalize("bank" => 1)))

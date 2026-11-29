@@ -3,21 +3,27 @@ module Haniwa
   #
   # - 中の空洞は、外側の輪郭を WALL だけ内側にずらした回転体。天井は 45 度の円すいにして
   #   サポートなしで印刷できるようにする (下から見て、空洞が上に向かって 45 度より速く細くならない)。
-  # - 投入口は頭の後ろの横長の穴。外から内へ下る斜めのトンネルにする。天井が斜めなので
-  #   橋渡し (ブリッジ) なしで印刷でき、500 円玉も中へ滑り込む。硬貨はそのまま首を通って下に落ちる。
+  # - 投入口は背中から頭の後ろにかけての縦のスリット。壁をまっすぐ (水平・放射方向に) 抜く。
+  #   500 円玉は立てて差し込み、そのまま縁から首を通って下に落ちる。
+  #   スリットの上端は 50 度の山形にとがらせ、水平な天井をなくす (幅 3mm でも水平だと
+  #   スライサーの自動サポートが付く)。これでサポートなしで印刷できる。
+  #   (横長の穴は、曲面の壁では上の縁が宙に浮いた細い帯から積まれてしまい、サポートが要る)
   # - 底は開いていて、内側にめねじを切る。ふたは台座を兼ねた円盤で、おねじの栓が付く。
   #   ふたは本体の横に並べて、同じ STL に入れる (1 回の印刷で両方できる)。
   module Bank
     COIN_DIAMETER = 26.5 # 500 円玉の直径 (mm)
     WALL = 3.0           # 壁の厚さ
     INDENT_MAX = 1.6     # 目・口などのくぼみの深さの上限 (壁を突き抜けないように)
-    SLOT_WIDTH = 28.5    # 投入口の幅 (空洞側で測る)
-    SLOT_HEIGHT = 4.0    # 投入口の高さ。外から内へ同じだけ下る (斜めに測ったすき間は 2.4mm、500 円玉の厚さは 1.8mm)
-    R_SLOT = 15.2        # 投入口の高さでの空洞の半径の下限
+    COIN_THICKNESS = 1.8 # 500 円玉の厚さ
+    SLOT_GAP = 3.0       # 投入口の幅 (空洞側で測る。印刷で穴は少し細るので余裕をとる)
+    SLOT_LENGTH = 30.0   # 投入口の縦の長さ
+    SLOT_GABLE = 1.2     # 投入口の上端をとがらせる傾き (横 1mm あたりの高さ。1.0 で 45 度)
+    R_SLOT = 14.5        # 投入口の高さでの空洞の半径の下限 (差し込んだ硬貨が中に収まる)
     R_PASS = 14.0        # 投入口から底までの空洞の半径の下限 (硬貨が通る)
+    ARM_FLOOR = 8.0      # 腕の根元を、めねじの上端からこれだけ上に保つ (内側の肉盛りがめねじに届かない)
     # 空洞が上に向かって細くなるときの、高さ 1mm あたりの半径の減り (1.0 で 45 度)
     CEIL_SLOPE = 1.0
-    MIN_HEIGHT = 80      # 投入口を頭に収めるための高さの下限 (すべての頭の形で 76mm 以上が必要)
+    MIN_HEIGHT = 80      # 投入口の上端を頭の後ろに届かせるための高さの下限
 
     # ねじ (台形ねじ。山の斜面は 45 度弱で、サポートなしで印刷できる)
     PITCH = 4.0
@@ -57,8 +63,8 @@ module Haniwa
     class Plan
       STEP = 0.1
 
-      # z_s0..z_s1 は空洞側の投入口、z_s1..z_s2 は外側の投入口の高さ
-      attr_reader :pf, :r_out0, :r_root, :r_crest, :r_open, :z_c, :z_t, :z_apex, :z_s0, :z_s1, :z_s2, :lid_r
+      # z_s0..z_s1 は投入口の下端と上端
+      attr_reader :pf, :r_out0, :r_root, :r_crest, :r_open, :z_c, :z_t, :z_apex, :z_s0, :z_s1, :lid_r
 
       def initialize(pf)
         @pf = pf
@@ -111,30 +117,26 @@ module Haniwa
         Haniwa.min2(a, b)
       end
 
-      # 投入口は、頭の中で空洞がいちばん広い所のうち、いちばん上に置く。
-      # 空洞が広いほど、硬貨を通すのに必要な穴の幅 (角度) が小さくて済む
+      # 投入口は、空洞が硬貨を収められる広さのうち、いちばん高い所に置く。
+      # 上端は帽子・冑・冠・髷のふちより下 (ふちや空洞の天井と重ならないように)、
+      # かつ頭の後ろ (冑が頭をほとんど覆うときは、そのふちのすぐ下のうなじ) に届くこと。
+      # 下端はめねじより上
       def find_slot
-        best = R_SLOT - 0.3
-        k = @table.size - 1
+        limit = @pf.face_hi - 1.0
+        reach = Haniwa.min2(@pf.z_hd, limit) - STEP
+        k = ((limit < @z_apex ? limit : @z_apex) / STEP).floor
+        k = @table.size - 1 if k > @table.size - 1
         while k >= 0
           top = k * STEP
-          bottom = top - SLOT_HEIGHT
-          # 空洞側の口は首まで下りてよい。外側の口 (top から上) は頭の後ろに来る
-          break if bottom < @pf.z_nk || top < @pf.z_hd - 0.5 * (@pf.z_hd - @pf.z_nk)
-          # 外側の投入口 (top..top+SLOT_HEIGHT) の上にも空洞と壁が要る
-          w = top + 2.0 * SLOT_HEIGHT > @z_apex ? 0.0 : window_min(bottom, top)
-          # トンネルの天井が 45 度より寝ないよう、壁が下る高さより厚い所には置かない
-          w = 0.0 if @pf.radius(top + SLOT_HEIGHT) - cavity(top) > 0.95 * SLOT_HEIGHT
-          # 0.3mm 以上広い所が見つかったときだけ下へ移す (同じくらいなら高い方)
-          if w >= best + 0.3
-            best = w
+          bottom = top - SLOT_LENGTH
+          break if bottom < @z_t + 2.0 || top < reach
+          if window_min(bottom, top) >= R_SLOT
             @z_s1 = top
             @z_s0 = bottom
-            @z_s2 = top + SLOT_HEIGHT
+            return
           end
           k -= 1
         end
-        return if @z_s1
         raise ArgumentError, "貯金箱の投入口を置ける場所がありません (高さ #{@pf.h}mm)"
       end
 
@@ -172,17 +174,9 @@ module Haniwa
         @z_t - LID_GAP
       end
 
-      # 本体の輪 (リング) を置く高さに足す値。
-      # 投入口の範囲は、空洞側と外側で同じ数の輪になるよう等間隔に置く
+      # 本体の輪 (リング) を置く高さに足す値
       def extra_zs(dz)
-        list = [@z_c, @z_t]
-        m = (SLOT_HEIGHT / dz).ceil
-        m = 2 if m < 2
-        k = 0
-        while k <= 2 * m
-          list << @z_s0 + SLOT_HEIGHT * k / m
-          k += 1
-        end
+        list = [@z_c, @z_t, @z_s0, @z_s1]
         step = Haniwa.min2(dz, PITCH / 8.0)
         n = (THREAD_H / step).ceil
         i = 1
@@ -194,11 +188,11 @@ module Haniwa
       end
     end
 
-    # 高さの一覧に特別な高さを差し込む。近すぎる既存の高さと、投入口の範囲の高さは捨てる
-    def self.merge_zs(zs, extra, lo, hi)
+    # 高さの一覧に特別な高さを差し込む。近すぎる既存の高さと、lo..hi の間の高さは捨てる
+    def self.merge_zs(zs, extra, lo = nil, hi = nil)
       out = []
       zs.each do |z|
-        near = z > lo - 0.05 && z < hi + 0.05
+        near = !lo.nil? && z > lo + 0.01 && z < hi - 0.01
         extra.each { |e| near = true if (z - e).abs < 0.05 }
         out << z unless near
       end
@@ -255,6 +249,132 @@ module Haniwa
         rows << row
       end
       Lathe.build(mesh, "lid", zs, rows, nt, ox, oy)
+    end
+  end
+
+  module Bank
+    # 試し印刷用の筒。埴輪と同じ投入口・空洞・ねじ・ふたを、いちばん細い貯金箱の太さで作る。
+    # 硬貨が入るか、サポートなしで出るか、ふたが締まるかを短い時間で確かめられる
+    class TestProfile
+      RADIUS = 21.0
+      HEIGHT = 62.0 # 投入口 (30mm) と、その上の 45 度の天井が入る高さ
+
+      attr_reader :h, :r, :z_sh, :z_nk, :z_hd, :face_hi
+
+      def initialize
+        @h = HEIGHT
+        @r = RADIUS
+        @z_sh = @h
+        @z_nk = 0.0
+        @z_hd = 0.0
+        @face_hi = @h
+      end
+
+      def radius(z)
+        @r
+      end
+
+      def ring_zs(dz)
+        n = (@h / dz).ceil
+        zs = []
+        i = 0
+        while i <= n
+          zs << @h * i / n
+          i += 1
+        end
+        zs
+      end
+    end
+
+    def self.test_mesh(quality = "export")
+      q = Builder::QUALITY[quality] || Builder::QUALITY["export"]
+      pf = TestProfile.new
+      plan = Plan.new(pf)
+      mesh = Mesh.new
+      dz = pf.h / q[1] * 0.6
+      Body.build(mesh, pf, [], q[0], dz, 0.0, 64, plan)
+      add_lid(mesh, plan, q[0], dz)
+    end
+  end
+
+  module Bank
+    # 腕の根元を受ける、本体の内側の肉盛り。
+    # 腕の頂点のうち空洞に近いものを集め、そのまわりの空洞の半径を小さくする。
+    # 肉盛りの下側は 45 度の斜面にするので、サポートなしで印刷できる
+    class Pads
+      MARGIN = 1.2    # 腕の頂点と空洞の間に残す壁の厚さ (頂点の間でも壁が残るよう多めにとる)
+      UP = 1.5        # 肉盛りの上側のゆるみ (上へ 1mm 離れるごとに広がる量)
+      BIN_PHI = 0.03  # 点をまとめる角度の幅 (rad)
+      BIN_Z = 0.5     # 点をまとめる高さの幅 (mm)
+      REACH = 12.0    # 1 つの点が空洞に影響する高さの範囲 (下側)
+
+      attr_reader :points
+
+      def initialize(arms, pf, plan)
+        bins = {}
+        n = arms.vertex_count
+        v = 0
+        while v < n
+          p = arms.vertex(v)
+          z = p[2]
+          rho = Math.sqrt(p[0] * p[0] + p[1] * p[1])
+          lim = rho - MARGIN
+          if z > plan.z_t && lim < pf.radius(z) - WALL
+            phi = Math.atan2(p[0], -p[1])
+            key = ((phi / BIN_PHI).round + 1000) * 10000 + (z / BIN_Z).round
+            old = bins[key]
+            bins[key] = [phi, z, lim] if old.nil? || lim < old[2]
+          end
+          v += 1
+        end
+        @points = bins.values
+      end
+
+      # 高さ z の輪に影響しうる点
+      def near(z)
+        list = []
+        @points.each do |pt|
+          list << pt if pt[1] - z <= REACH && z - pt[1] <= REACH / UP
+        end
+        list
+      end
+
+      # 1 つの輪の半径の表 radii を、肉盛りのぶん小さくする。
+      # 点ごとに影響の届く角度の範囲だけを見るので、輪全体を点の数だけ回すより速い
+      def apply(radii, z, nt)
+        step = TWO_PI / nt
+        near(z).each do |pt|
+          dz = pt[1] - z
+          base = pt[2] + (dz > 0.0 ? dz : -UP * dz)
+          i_c = (pt[0] / step).round
+          # 中心から左右へ、上限が今の半径を超えるまで広げる
+          [1, -1].each do |dir|
+            k = dir > 0 ? 0 : 1
+            while k <= nt / 2
+              idx = (i_c + dir * k) % nt
+              r = radii[idx]
+              v = base + Haniwa.wrap(step * idx - pt[0]).abs * r
+              break if v >= r
+              radii[idx] = v
+              k += 1
+            end
+          end
+        end
+        radii
+      end
+
+      # 角度 phi・高さ z・半径 rho の内側の頂点に許される半径の上限 (r 以下)。
+      # 横へ 1mm 離れるごとに 1mm、下へ 1mm 離れるごとに 1mm (45 度)、上へは UP ずつゆるむ
+      def limit(pts, phi, z, rho, r)
+        best = r
+        pts.each do |pt|
+          d = Haniwa.wrap(phi - pt[0]).abs * rho
+          dz = pt[1] - z
+          v = pt[2] + d + (dz > 0.0 ? dz : -UP * dz)
+          best = v if v < best
+        end
+        best
+      end
     end
   end
 

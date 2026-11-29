@@ -303,13 +303,16 @@ module Haniwa
         @half = width / 2.0
         @hh = height
         @ramp = ramp
+        # 溝 (高さが負) の上の縁は、下を向いた張り出しになる。45 度より寝ないよう、深さ以上の幅で傾ける
+        @ramp_up = height < 0.0 ? Haniwa.max2(ramp, -height * 1.1) : ramp
         @z0 = zc - @half - ramp
-        @z1 = zc + @half + ramp
+        @z1 = zc + @half + @ramp_up
       end
 
       def delta(phi, z, base)
-        v = (z - @zc).abs
-        @hh * Haniwa.clamp((@half + @ramp - v) / @ramp, 0.0, 1.0)
+        v = z - @zc
+        ramp = v > 0.0 ? @ramp_up : @ramp
+        @hh * Haniwa.clamp((@half + ramp - v.abs) / ramp, 0.0, 1.0)
       end
     end
 

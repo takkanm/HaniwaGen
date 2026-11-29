@@ -3,36 +3,35 @@ module Haniwa
   # 実物の埴輪と同じく、細くて単純な棒にする。
   # サポートなしで印刷できるよう、本体の外に出る部分は水平から 50 度以上の傾きにする。
   #
-  # 貯金箱 (bank = true) では本体が中空なので、根元を深く差し込むと空洞に突き出て
-  # 硬貨が引っかかる。根元を壁の中で水平に曲げて、壁の厚さの内側に収める。
+  # 貯金箱 (bank = true) では本体が中空なので、根元の差し込みを浅くし、
+  # 根元のまわりは本体の内側に肉を盛って受ける (Bank::Pads)。腕の形そのものは変えない。
   module Arms
-    SLOPE = 1.19      # tan(50度)。横に 1 進む間に縦へ進む量
-    ROOT_IN = 2.2     # 貯金箱での根元の先の深さ (壁の厚さ 3mm の内側)
-    BANK_MAX_RADIUS = 4.2 # 貯金箱での腕の太さ (半径) の上限
+    SLOPE = 1.19          # tan(50度)。横に 1 進む間に縦へ進む量
+    BANK_MAX_RADIUS = 4.2 # 貯金箱での腕の太さ (半径) の上限 (内側の肉盛りを小さくする)
 
     def self.radius(profile, bank = false)
       ra = Haniwa.max2(0.16 * profile.r, 2.0)
       bank ? Haniwa.min2(ra, BANK_MAX_RADIUS) : ra
     end
 
-    # 貯金箱で、根元が水平から 50 度に曲がる所の深さ。
-    # 50 度の筒の内側の縁は中心より 0.77 * ra 深いので、太い腕ほど浅くする
-    def self.root_turn(ra)
-      Haniwa.min2(1.0, Bank::WALL + 0.7 - 0.77 * ra)
+    # 根元を体に差し込む深さ (腕の半径の何倍か)
+    def self.root_depth(bank)
+      bank ? 1.0 : 1.8
     end
 
     # style: "none" | "both" | "one" | "hips" | "chest"
-    def self.build(mesh, profile, style, nseg, bank = false)
+    # floor は腕が下りてよい高さの下限 (貯金箱では、底のめねじに腕の根元が入らないようにする)
+    def self.build(mesh, profile, style, nseg, bank = false, floor = 0.0)
       return mesh if style == "none"
       if style == "both"
         raised(mesh, profile, 1.0, nseg, bank)
         raised(mesh, profile, -1.0, nseg, bank)
       elsif style == "one"
         raised(mesh, profile, 1.0, nseg, bank)
-        on_hip(mesh, profile, -1.0, nseg, bank)
+        on_hip(mesh, profile, -1.0, nseg, bank, floor)
       elsif style == "hips"
-        on_hip(mesh, profile, 1.0, nseg, bank)
-        on_hip(mesh, profile, -1.0, nseg, bank)
+        on_hip(mesh, profile, 1.0, nseg, bank, floor)
+        on_hip(mesh, profile, -1.0, nseg, bank, floor)
       elsif style == "chest"
         on_chest(mesh, profile, 1.0, nseg, bank)
         on_chest(mesh, profile, -1.0, nseg, bank)
@@ -54,22 +53,17 @@ module Haniwa
     def self.raised(mesh, pf, side, nseg, bank)
       ra = radius(pf, bank)
       r = pf.r
-      x0 = r - 1.8 * ra
       z0 = pf.z_sh - 3.3 * ra
+      # 貯金箱の裾広がりでは、根元を腰のくびれより上に置く (くびれの所は太さが急に変わり、
+      # 根元の切り口が外に出て下を向く)
+      z0 = Haniwa.max2(z0, pf.z_waist + ra) if bank && pf.flared?
+      x0 = surface(pf, z0, bank, ra) - root_depth(bank) * ra
       x1 = r + 0.45 * r + ra
-      head = []
-      if bank
-        # 裾広がりのふくらみの上に根元を置かない (太さが急に変わり、壁の中に収まらない)
-        z0 = Haniwa.max2(z0, pf.z_waist + ra) if pf.flared?
-        xs = root_surface(pf, z0, ra)
-        head << [side * (xs - ROOT_IN), 0.0, z0]
-        x0 = xs - root_turn(ra)
-      end
       z1 = z0 + (x1 - x0) * SLOPE
       len = Haniwa.min2(0.18 * pf.h, 0.97 * pf.h - ra - z1)
       len = 0.5 * ra if len < 0.5 * ra
       x2 = x1 - 0.25 * len
-      pts = head + Tube.chaikin([[side * x0, 0.0, z0], [side * x1, 0.0, z1], [side * x2, 0.0, z1 + len]], 3)
+      pts = Tube.chaikin([[side * x0, 0.0, z0], [side * x1, 0.0, z1], [side * x2, 0.0, z1 + len]], 3)
       radii = constant(pts.size, ra)
       # 先端を丸める
       tip = pts[pts.size - 1]
@@ -84,26 +78,23 @@ module Haniwa
     end
 
     # 腰に当てた腕: 腰から斜め上に出て肘で折れ、肩に入る
-    def self.on_hip(mesh, pf, side, nseg, bank)
+    def self.on_hip(mesh, pf, side, nseg, bank, floor = 0.0)
       ra = radius(pf, bank)
       r = pf.r
-      xin = r - 1.8 * ra
+      z_top = pf.z_sh - 0.8 * ra
+      xin = surface(pf, z_top, bank, ra) - root_depth(bank) * ra
       xout = r + 0.4 * r + 0.5 * ra
       dz = (xout - xin) * SLOPE
-      z_top = pf.z_sh - (bank ? 1.1 : 0.8) * ra
-      unless bank
-        pts = Tube.chaikin([[side * xin, 0.0, z_top - 2.0 * dz], [side * xout, 0.0, z_top - dz], [side * xin, 0.0, z_top]], 3)
-        return Tube.sweep(mesh, side > 0 ? "arm_r" : "arm_l", pts, constant(pts.size, ra), nseg)
+      # 腰の根元が floor より下がるなら、肘を体に寄せて傾きを保ったまま短くする
+      max_dz = (z_top - floor - ra) / 2.0
+      if dz > max_dz
+        dz = max_dz
+        xout = xin + dz / SLOPE
       end
-      # 肩側の根元から逆にたどって、肘と腰側の根元の高さを決める
-      xt = root_surface(pf, z_top, ra) - root_turn(ra)
-      z_elbow = z_top - (xout - xt) * SLOPE
-      z_bottom = z_elbow - (xout - (root_surface(pf, z_elbow, ra) - root_turn(ra))) * SLOPE
-      xb = root_surface(pf, z_bottom, ra) - root_turn(ra)
-      z_bottom = z_elbow - (xout - xb) * SLOPE
-      pts = [[side * (root_surface(pf, z_bottom, ra) - ROOT_IN), 0.0, z_bottom]]
-      pts += Tube.chaikin([[side * xb, 0.0, z_bottom], [side * xout, 0.0, z_elbow], [side * xt, 0.0, z_top]], 3)
-      pts << [side * (root_surface(pf, z_top, ra) - ROOT_IN), 0.0, z_top]
+      z_low = z_top - 2.0 * dz
+      # 腰の根元は、その高さの体の太さから差し込む (裾広がりでは腰の方が細い)
+      x_low = bank ? surface(pf, z_low, bank, ra) - root_depth(bank) * ra : xin
+      pts = Tube.chaikin([[side * x_low, 0.0, z_low], [side * xout, 0.0, z_top - dz], [side * xin, 0.0, z_top]], 3)
       Tube.sweep(mesh, side > 0 ? "arm_r" : "arm_l", pts, constant(pts.size, ra), nseg)
     end
 
@@ -115,34 +106,36 @@ module Haniwa
       z_top = pf.z_sh - 1.2 * ra
       # 体に 8 割埋まっているので、ここだけ傾きをゆるめて手を胸の高さに保つ
       drop = pf.r * (phi_a - phi_b) * 0.8
-      # 貯金箱では両端も表面の高さにとどめ、空洞に突き出さないようにする
-      end_depth = bank ? -0.2 * ra : 1.6 * ra
-      pts = [polar(side, 1.05, surface(pf, z_top, ra, bank) - end_depth, z_top + 0.3 * ra)]
+      # 貯金箱は胴が太くなり手が下がるので、裾広がりのふくらみより下に手が来ないようにする
+      # (ふくらみの下は体が細く、手の下側が宙に浮く)。傾きは変えず、腕を前寄りから始めて短くする
+      if bank && pf.flared?
+        max_drop = z_top - 0.3 * ra - (pf.z_hem + 1.5 * ra)
+        if drop > max_drop
+          phi_a = phi_b + (phi_a - phi_b) * max_drop / drop
+          drop = max_drop
+        end
+      end
+      # 両端は貯金箱でも深く差し込む (浅いと端の切り口が下を向いて外に出る)。内側は肉盛りで受ける
+      depth = 1.6 * ra
+      pts = [polar(side, phi_a + 0.2, pf.radius(z_top) - depth, z_top + 0.3 * ra)]
       n = 8
       i = 0
       while i <= n
         t = i.to_f / n
         z = z_top - drop * t
-        pts << polar(side, Haniwa.lerp(phi_a, phi_b, t), surface(pf, z, ra, bank) + 0.2 * ra, z)
+        pts << polar(side, Haniwa.lerp(phi_a, phi_b, t), pf.radius(z) + 0.2 * ra, z)
         i += 1
       end
       z_end = z_top - drop - 0.3 * ra
-      pts << polar(side, 0.03, surface(pf, z_end, ra, bank) - end_depth, z_end)
+      pts << polar(side, 0.03, pf.radius(z_end) - depth, z_end)
       pts = Tube.chaikin(pts, 1)
       Tube.sweep(mesh, side > 0 ? "arm_r" : "arm_l", pts, constant(pts.size, ra), nseg)
     end
 
-    # 腕を沿わせる体の表面の半径。貯金箱では、腕の太さの範囲でいちばん外側に合わせる
-    # (裾広がりの所で、腕の下側が壁の奥まで入り込まないように)
-    def self.surface(pf, z, ra, bank)
-      r = pf.radius(z)
-      return r unless bank
-      Haniwa.max2(r, Haniwa.max2(pf.radius(z - ra), pf.radius(z + ra)))
-    end
-
-    # 根元を差し込む深さの基準。腕の太さの範囲でいちばん太い所に合わせ、
-    # どの高さでも根元が壁の内側 (空洞) まで届かないようにする
-    def self.root_surface(pf, z, ra)
+    # 根元を差し込む基準の半径。貯金箱では、その高さの前後 (腕の太さぶん) でいちばん太い所。
+    # 通常は肩の太さ (従来どおり)
+    def self.surface(pf, z, bank, ra = 0.0)
+      return pf.r unless bank
       Haniwa.max2(pf.radius(z), Haniwa.max2(pf.radius(z - ra), pf.radius(z + ra)))
     end
 
