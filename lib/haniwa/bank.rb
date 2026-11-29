@@ -206,11 +206,14 @@ module Haniwa
       out.sort
     end
 
-    # ふた (台座とおねじの栓) を作り、本体の横に並べる
-    def self.add_lid(mesh, plan, nt, dz)
+    # ふた (台座とおねじの栓) を作り、本体の横に並べる。at_origin なら原点に置く (ふただけの STL 用)
+    def self.add_lid(mesh, plan, nt, dz, at_origin = false)
       box = mesh.bbox
       r = plan.lid_r
-      if box[3] + LID_SPACE + 2.0 * r - box[0] <= BED
+      if at_origin
+        ox = 0.0
+        oy = 0.0
+      elsif box[3] + LID_SPACE + 2.0 * r - box[0] <= BED
         ox = box[3] + LID_SPACE + r
         oy = 0.0
       else

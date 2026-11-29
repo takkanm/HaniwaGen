@@ -21,18 +21,23 @@ module Haniwa
       Profile.new(params["h"], body_radius(params), params["body"], params["head"])
     end
 
-    def self.build(input, quality = "preview")
+    # part: "all" (本体とふたを並べる) | "body" (本体と腕だけ) | "lid" (貯金箱のふただけ、原点に置く)
+    def self.build(input, quality = "preview", part = "all")
       params = Params.normalize(input)
       q = QUALITY[quality] || QUALITY["preview"]
       pf = profile(params)
       mesh = Mesh.new
+      if part == "lid"
+        raise ArgumentError, "ふたは貯金箱のときだけ作れます" unless params["bank"] == 1
+        return Bank.add_lid(mesh, Bank::Plan.new(pf), q[0], pf.h / q[1], true)
+      end
       hake_amp = params["hake"] == 1 ? Haniwa.max2(0.15, 0.003 * pf.h) : 0.0
       # 筋の間隔が 1mm を下回らない本数にする
       hake_n = TWO_PI * pf.r / 64.0 >= 1.0 ? 64 : 32
       bank = params["bank"] == 1 ? Bank::Plan.new(pf) : nil
       Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n, bank)
       Arms.build(mesh, pf, params["arms"], q[2], !bank.nil?)
-      Bank.add_lid(mesh, bank, q[0], pf.h / q[1]) if bank
+      Bank.add_lid(mesh, bank, q[0], pf.h / q[1]) if bank && part == "all"
       mesh
     end
 
@@ -191,7 +196,7 @@ end
     end
   end
 
-  def self.build(params, quality = "preview")
-    Builder.build(params, quality)
+  def self.build(params, quality = "preview", part = "all")
+    Builder.build(params, quality, part)
   end
 end

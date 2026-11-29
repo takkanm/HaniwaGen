@@ -78,6 +78,8 @@ input[type="range"] { width: 100%; accent-color: var(--clay); margin: 4px 0 0; }
 .download { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .primary { background: var(--clay-dark); border-color: var(--clay-dark); color: #fff; font-weight: 600; padding: 10px 18px; }
 .primary:hover { background: #8f5325; }
+.download-parts { display: inline-flex; gap: 6px; }
+.secondary { padding: 10px 12px; }
 .download-note { color: var(--muted); font-size: 12px; }
 .hint { margin: 0; color: var(--muted); font-size: 12px; }
 

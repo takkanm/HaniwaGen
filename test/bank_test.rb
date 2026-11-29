@@ -183,6 +183,37 @@ end
     end
   end
 
+# 本体だけ・ふただけの STL は、並べた STL のそれぞれのシェルと同じ形
+def test_body_and_lid_can_be_built_separately
+  params = Haniwa::Params.normalize(Haniwa::Params.preset("dancer").merge("bank" => 1))
+  all = Haniwa.build(params, "draft")
+  body = Haniwa.build(params, "draft", "body")
+  lid = Haniwa.build(params, "draft", "lid")
+  assert_equal all.shells.map(&:first) - ["lid"], body.shells.map(&:first)
+  assert_equal ["lid"], lid.shells.map(&:first)
+  assert_equal all.triangle_count, body.triangle_count + lid.triangle_count
+  [body, lid].each do |mesh|
+    assert_equal 0, MeshCheck.edge_problems(mesh)
+    assert_operator mesh.signed_volume, :>, 0.0
+  end
+  # ふたは原点を中心に、底を z = 0 に置く
+  box = lid.bbox
+  assert_in_delta 0.0, (box[0] + box[3]) / 2.0, 1.0e-6
+  assert_in_delta 0.0, (box[1] + box[4]) / 2.0, 1.0e-6
+  assert_in_delta 0.0, box[2], 1.0e-9
+  assert_in_delta params["h"], body.bbox[5], 1.0e-6
+  _n, start, count = all.shells.last
+  assert_in_delta all.signed_volume(start, count), lid.signed_volume, 1.0e-3
+  assert_raises(ArgumentError) { Haniwa.build(params.merge("bank" => 0), "draft", "lid") }
+end
+
+def test_part_filenames
+  params = Haniwa::Params.normalize("bank" => 1)
+  assert_match(/-bank-body\.stl\z/, Haniwa::Params.filename(params, "body"))
+  assert_match(/-bank-lid\.stl\z/, Haniwa::Params.filename(params, "lid"))
+  assert_equal Haniwa::Params.filename(params), Haniwa::Params.filename(params, "all")
+end
+
   def test_filename_marks_bank
     assert_match(/-bank\.stl\z/, Haniwa::Params.filename(Haniwa::Params.normalize("bank" => 1)))
     refute_match(/bank/, Haniwa::Params.filename(Haniwa::Params.defaults))

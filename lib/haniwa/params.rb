@@ -124,8 +124,10 @@ module Haniwa
       params["bank"] == 1 ? text + "-bank" : text
     end
 
-    def self.filename(params)
-      "haniwa-#{summary(params)}.stl"
+    # part が "body" か "lid" なら、ファイル名の最後に付ける
+    def self.filename(params, part = "all")
+      suffix = part == "all" ? "" : "-#{part}"
+      "haniwa-#{summary(params)}#{suffix}.stl"
     end
   end
 end
