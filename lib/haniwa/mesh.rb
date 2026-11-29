@@ -11,6 +11,8 @@ module Haniwa
     CHUNK_VALUES = 30_000
 
     attr_reader :tri_chunks, :shells, :vertex_count, :triangle_count
+    # 貯金箱の本体の頂点の並び (テストで使う)
+    attr_accessor :layout
 
     def initialize
       @vbuf = []

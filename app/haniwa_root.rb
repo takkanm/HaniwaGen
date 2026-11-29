@@ -27,11 +27,9 @@ class HaniwaRoot < Funicular::Component
 
   def use_preset(name)
     Bridge.guard("preset") do
-      if name == "random"
-        store.replace(Haniwa::Params.random(rand(1_000_000)))
-      else
-        store.replace(Haniwa::Params.preset(name))
-      end
+      params = name == "random" ? Haniwa::Params.random(rand(1_000_000)) : Haniwa::Params.preset(name)
+      # 貯金箱にするかどうかは、プリセットやランダムでは変えない
+      store.replace(params.merge({ "bank" => store.params["bank"] }))
     end
   end
 

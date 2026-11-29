@@ -6,7 +6,7 @@ module Haniwa
   class Profile
     attr_reader :h, :r, :hf, :z_sh, :z_nk, :z_hd, :r_neck, :r_head, :face_lo, :face_hi, :head, :body,
                 :z_base, :z_waist, :r_base, :z_d, :dome_h, :z_b0, :z_b1, :rim, :r_helm,
-                :z_p0, :z_p1, :plate_l, :plate_w
+                :z_p0, :z_p1, :plate_l, :plate_w, :z_hem
 
     TIP_RADIUS = 0.5
 
@@ -31,7 +31,7 @@ module Haniwa
       @r_base = flared? ? 0.92 * @r : @r
       @r_hem = 1.18 * @r
       @r_waist = 0.96 * @r
-      @z_hem = @z_base + 1.1 * (@r_hem - @r_base)
+      @z_hem = flared? ? @z_base + 1.1 * (@r_hem - @r_base) : 0.0
       @face_lo = @z_hd
       if head == "hat"
         @rim = 0.14 * @r

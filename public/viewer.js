@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 let renderer, scene, camera, controls, mesh, canvasEl;
-let lastHeight = 0;
+// いま見せている範囲 (中心と大きさ)。貯金箱ではふたが横に並ぶので、全体が入るように合わせる
+let view = null;
 let framePending = false;
 
 function requestRender() {
@@ -33,10 +34,18 @@ function concat(parts) {
   return out;
 }
 
-function frame(height) {
-  camera.position.set(height * 0.9, -height * 2.0, height * 1.0);
-  controls.target.set(0, 0, height / 2);
+function frame(v) {
+  const s = v.size;
+  controls.target.set(v.cx, v.cy, v.height / 2);
+  camera.position.set(v.cx + s * 0.9, v.cy - s * 2.0, v.height / 2 + s * 0.5);
   controls.update();
+}
+
+function viewOf(geometry, height) {
+  geometry.computeBoundingBox();
+  const b = geometry.boundingBox;
+  const w = b.max.x - b.min.x, d = b.max.y - b.min.y;
+  return { cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, height, size: Math.max(height, 1.05 * w, 1.05 * d) };
 }
 
 window.HaniwaJS = {
@@ -75,7 +84,7 @@ window.HaniwaJS = {
     controls.enableDamping = false;
     controls.addEventListener('change', requestRender);
     new ResizeObserver(resize).observe(canvas);
-    frame(80);
+    frame({ cx: 0, cy: 0, height: 80, size: 80 });
     resize();
   },
 
@@ -89,24 +98,24 @@ window.HaniwaJS = {
     geometry.computeVertexNormals();
     mesh.geometry.dispose();
     mesh.geometry = geometry;
-    if (lastHeight === 0) {
-      frame(height);
-    } else if (height !== lastHeight) {
-      // 高さを変えても同じ向き・同じ見かけの大きさで見えるようにする
-      const k = height / lastHeight;
-      const offset = camera.position.clone().sub(controls.target).multiplyScalar(k);
-      controls.target.set(0, 0, height / 2);
+    const next = viewOf(geometry, height);
+    if (view === null) {
+      frame(next);
+    } else if (Math.abs(next.size - view.size) > 0.5 || Math.abs(next.cx - view.cx) > 0.5 || Math.abs(next.cy - view.cy) > 0.5) {
+      // 大きさや並びが変わっても、同じ向き・同じ見かけの大きさで見えるようにする
+      const offset = camera.position.clone().sub(controls.target).multiplyScalar(next.size / view.size);
+      controls.target.set(next.cx, next.cy, height / 2);
       camera.position.copy(controls.target).add(offset);
       controls.update();
     }
-    lastHeight = height;
+    view = next;
     // タブが裏にあると requestAnimationFrame が止まるので、ここではすぐ描く
     renderer.render(scene, camera);
     window.__haniwaMesh = { vertices: pos.length / 12, triangles: idx.length / 12, height };
   },
 
   resetView() {
-    frame(lastHeight || 80);
+    if (view) frame(view);
     requestRender();
   },
 

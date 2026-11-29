@@ -55,6 +55,8 @@ button:disabled { opacity: 0.6; cursor: progress; }
 select { width: 100%; font: inherit; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 input[type="range"] { width: 100%; accent-color: var(--clay); margin: 4px 0 0; }
 .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.group-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.fields > .toggle { width: 100%; margin-top: 8px; }
 .toggle.on { background: var(--clay); border-color: var(--clay-dark); color: #fff; }
 
 .preview {

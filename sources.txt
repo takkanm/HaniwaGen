@@ -7,6 +7,7 @@ lib/haniwa/features.rb
 lib/haniwa/body.rb
 lib/haniwa/tube.rb
 lib/haniwa/arms.rb
+lib/haniwa/bank.rb
 lib/haniwa/params.rb
 lib/haniwa/builder.rb
 app/bridge.rb

@@ -10,8 +10,15 @@ class ControlPanel < Funicular::Component
     ["鼻", [["nose", "形"]]],
     ["腕", [["arms", "形"]]],
     ["装飾", [["neck", "首飾り"], ["tasuki", "たすき"], ["belt", "腰帯"], ["armor", "甲冑風の横線"],
-             ["ana", "透かし孔"], ["hake", "ハケ目"]]]
+             ["ana", "透かし孔"], ["hake", "ハケ目"]]],
+    ["貯金箱", [["bank", "貯金箱にする（500円玉）"]]]
   ]
+
+  NOTES = {
+    "貯金箱" => "中を空洞にし、頭の後ろに500円玉の投入口、底にねじ式のふた（台座）を付けます。" \
+               "ふたは本体の横に並べて同じSTLに入れるので、1回で両方印刷できます。" \
+               "500円玉が首を通るよう、胴の太さと高さ（80mm以上）を自動で広げます。"
+  }
 
   def field_class(name)
     spec = Haniwa::Params.spec(name)
@@ -26,11 +33,12 @@ class ControlPanel < Funicular::Component
       GROUPS.map do |group|
         div(class: "group", key: group[0]) do
           h2 { group[0] }
-          div(class: group[0] == "装飾" ? "toggles" : "fields") do
+          div(class: group[1].size > 1 && group[0] == "装飾" ? "toggles" : "fields") do
             group[1].map do |item|
               component(field_class(item[0]), preserve: true, key: item[0], store: store, name: item[0], title: item[1])
             end
           end
+          p(class: "group-note") { NOTES[group[0]] } if NOTES[group[0]]
         end
       end
     end

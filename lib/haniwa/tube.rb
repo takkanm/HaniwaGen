@@ -42,7 +42,17 @@ module Haniwa
       while k < n
         prev = pts[k > 0 ? k - 1 : 0]
         nxt = pts[k < n - 1 ? k + 1 : n - 1]
-        t = normalize([nxt[0] - prev[0], nxt[1] - prev[1], nxt[2] - prev[2]])
+        # 前後の線分の向きの二等分。点の間隔がそろっていなくても、曲がり角の断面が正しく傾く
+        p = pts[k]
+        t0 = k > 0 ? normalize([p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]]) : nil
+        t1 = k < n - 1 ? normalize([nxt[0] - p[0], nxt[1] - p[1], nxt[2] - p[2]]) : nil
+        t = if t0.nil?
+              t1
+            elsif t1.nil?
+              t0
+            else
+              normalize([t0[0] + t1[0], t0[1] + t1[1], t0[2] + t1[2]])
+            end
         if normal.nil?
           seed = t[2].abs < 0.9 ? [0.0, 0.0, 1.0] : [1.0, 0.0, 0.0]
           normal = normalize(cross(seed, t))

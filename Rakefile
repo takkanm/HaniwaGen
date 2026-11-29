@@ -21,19 +21,28 @@ end
 desc "ビルドして http://localhost:8765 で配信する"
 task serve: :build do
   require "webrick"
-  server = WEBrick::HTTPServer.new(Port: (ENV["PORT"] || 8765).to_i, DocumentRoot: File.join(ROOT, "public"))
+  # 編集した JS や Ruby がすぐ反映されるよう、ブラウザにキャッシュさせない
+  no_cache = Class.new(WEBrick::HTTPServlet::FileHandler) do
+    def do_GET(req, res)
+      super
+      res["Cache-Control"] = "no-cache"
+    end
+  end
+  server = WEBrick::HTTPServer.new(Port: (ENV["PORT"] || 8765).to_i)
+  server.mount("/", no_cache, File.join(ROOT, "public"))
   trap("INT") { server.shutdown }
   server.start
 end
 
-desc "各プリセットの STL を tmp/stl に書き出す"
+desc "各プリセットの STL (通常と貯金箱) を tmp/stl に書き出す"
 task :stl do
   require_relative "lib/haniwa"
   dir = File.join(ROOT, "tmp", "stl")
   mkdir_p dir
-  Haniwa::Params::PRESETS.each_key do |name|
-    params = Haniwa::Params.preset(name)
+  Haniwa::Params::PRESETS.each_key.flat_map { |name| [[name, 0], [name, 1]] }.each do |name, bank|
+    params = Haniwa::Params.normalize(Haniwa::Params.preset(name).merge("bank" => bank))
     mesh = Haniwa.build(params, "export")
+    name = "#{name}-bank" if bank == 1
     path = File.join(dir, "#{name}.stl")
     File.binwrite(path, Haniwa::STL.chunks(mesh, "HaniwaGen #{name}").join)
     puts "#{path}: #{mesh.triangle_count} triangles, #{mesh.shells.size} shells"

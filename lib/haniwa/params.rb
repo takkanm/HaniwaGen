@@ -23,7 +23,8 @@ module Haniwa
       ["belt", "int", 0, [0, 1]],
       ["armor", "int", 0, [0, 1]],
       ["ana", "int", 0, [0, 1]],
-      ["hake", "int", 1, [0, 1]]
+      ["hake", "int", 1, [0, 1]],
+      ["bank", "int", 0, [0, 1]]
     ]
 
     PRESETS = {
@@ -68,6 +69,8 @@ module Haniwa
           out[key] = s[3].include?(v.to_s) ? v.to_s : s[2]
         end
       end
+      # 貯金箱では投入口を頭に収めるため、高さに下限を設ける
+      out["h"] = Bank::MIN_HEIGHT if out["bank"] == 1 && out["h"] < Bank::MIN_HEIGHT
       out
     end
 
@@ -100,6 +103,8 @@ module Haniwa
         key = s[0]
         if s[1] == "enum"
           out[key] = rng.pick(s[3])
+        elsif key == "bank"
+          out[key] = 0 # 貯金箱にするかどうかは、ランダムでは変えない
         elsif key == "h"
           out[key] = rng.int(60, 120)
         elsif s[3][1] == 100
@@ -115,7 +120,8 @@ module Haniwa
 
     # ファイル名に入れる設定の要約
     def self.summary(params)
-      "h#{params['h']}-#{params['head']}-#{params['eye']}-#{params['mouth']}-#{params['arms']}"
+      text = "h#{params['h']}-#{params['head']}-#{params['eye']}-#{params['mouth']}-#{params['arms']}"
+      params["bank"] == 1 ? text + "-bank" : text
     end
 
     def self.filename(params)

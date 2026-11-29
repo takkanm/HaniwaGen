@@ -11,7 +11,10 @@ module Haniwa
     }
 
     def self.body_radius(params)
-      params["h"] * (0.13 + 0.10 * params["g"] / 100.0)
+      r = params["h"] * (0.13 + 0.10 * params["g"] / 100.0)
+      return r unless params["bank"] == 1
+      # 貯金箱は 500 円玉が首を通る太さにする
+      Haniwa.max2(r, Bank.min_radius(params["g"]))
     end
 
     def self.profile(params)
@@ -26,8 +29,10 @@ module Haniwa
       hake_amp = params["hake"] == 1 ? Haniwa.max2(0.15, 0.003 * pf.h) : 0.0
       # 筋の間隔が 1mm を下回らない本数にする
       hake_n = TWO_PI * pf.r / 64.0 >= 1.0 ? 64 : 32
-      Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n)
-      Arms.build(mesh, pf, params["arms"], q[2])
+      bank = params["bank"] == 1 ? Bank::Plan.new(pf) : nil
+      Body.build(mesh, pf, features(params, pf), q[0], pf.h / q[1], hake_amp, hake_n, bank)
+      Arms.build(mesh, pf, params["arms"], q[2], !bank.nil?)
+      Bank.add_lid(mesh, bank, q[0], pf.h / q[1]) if bank
       mesh
     end
 
@@ -36,8 +41,10 @@ module Haniwa
     end
 
     # 目・口・透かし孔の深さ。実物の切り抜きに見えるよう深くするが、半径の 4 割までにとどめる
-    def self.hole_depth(pf, radius)
-      Haniwa.min2(Haniwa.max2(2.5, 0.04 * pf.h), 0.4 * radius)
+    # 貯金箱では壁を突き抜けないよう浅くする
+    def self.hole_depth(pf, radius, bank = false)
+      depth = Haniwa.min2(Haniwa.max2(2.5, 0.04 * pf.h), 0.4 * radius)
+      bank ? Haniwa.min2(depth, Bank::INDENT_MAX) : depth
     end
 
     def self.features(params, pf)
@@ -56,14 +63,14 @@ module Haniwa
         gap = pf.z_base * [0.5, 0.25, 0.165, 0.125][params["taga"]]
         rad = Haniwa.max2(1.0, Haniwa.min2(0.04 * h, gap - taga_w * 0.5 - band_h * 1.1 - 0.4))
         [0.0, PI].each do |phi|
-          list << Features::Indent.new("ellipse", phi, zc, rad, rad, pf.r_base, hole_depth(pf, pf.r_base), 0.35)
+          list << Features::Indent.new("ellipse", phi, zc, rad, rad, pf.r_base, hole_depth(pf, pf.r_base, params["bank"] == 1), 0.35)
         end
       end
 
       # 装飾
       thin = Haniwa.max2(0.8, 0.011 * h)
       list << Features::Band.new(pf.z_waist, 0.045 * h, thin, thin * 1.1) if params["belt"] == 1
-      list << Features::Tasuki.new(pf.z_sh * 0.78, pf.z_sh * 0.16, 0.04 * h, thin, thin * 1.1) if params["tasuki"] == 1
+      list << tasuki(pf, thin) if params["tasuki"] == 1
       if params["armor"] == 1
         groove = Haniwa.max2(0.8, 0.01 * h)
         width = Haniwa.max2(1.0, 0.012 * h)
@@ -79,10 +86,25 @@ module Haniwa
       list
     end
 
+# たすき。裾広がりの斜面に重なると張り出しになるので、いちばん低い所を裾より上に保つ
+def self.tasuki(pf, thin)
+  width = 0.04 * pf.h
+  reach = width / 2.0 + thin * 1.1
+  zm = pf.z_sh * 0.78
+  amp = pf.z_sh * 0.16
+  low = pf.z_hem + 1.0
+  if zm - amp - reach < low
+    top = pf.z_sh - 1.0
+    zm = Haniwa.min2(low + amp + reach, top - amp - reach)
+    amp = Haniwa.max2(0.0, Haniwa.min2(zm - reach - low, top - reach - zm))
+  end
+  Features::Tasuki.new(zm, amp, width, thin, thin * 1.1)
+end
+
     def self.face(list, params, pf)
       rh = pf.r_head
       h = pf.h
-      depth = hole_depth(pf, rh)
+      depth = hole_depth(pf, rh, params["bank"] == 1)
       ramp = 0.35
 
       # 目
